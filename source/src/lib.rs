@@ -1,4 +1,4 @@
-#![warn(async_fn_in_trait)]
+#![allow(async_fn_in_trait)]
 
 use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;

@@ -6,13 +6,15 @@ mod setup;
 
 #[derive(Parser)]
 #[command(about = r#"
-    ___  ____  _  _
-   / __)(  _ \( \/ )
-  ( (__  ) __// \/ \
-   \___)(__)  \_)(_/
+ ________  ________  ________  ________ _________   
+|\   ____\|\   __  \|\   __  \|\  _____\\___   ___\ 
+\ \  \___|\ \  \|\  \ \  \|\  \ \  \__/\|___ \  \_| 
+ \ \  \    \ \   _  _\ \   __  \ \   __\    \ \  \  
+  \ \  \____\ \  \\  \\ \  \ \  \ \  \_|     \ \  \ 
+   \ \_______\ \__\\ _\\ \__\ \__\ \__\       \ \__\
+    \|_______|\|__|\|__|\|__|\|__|\|__|        \|__|
 
-Yet another C/C++ package manager 📦🏗️
-  "#)]
+Yet another package manager 📦🏗️"#)]
 #[command(author = "acf-patrick")]
 struct Cli {
     #[command(subcommand)]
@@ -21,7 +23,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize with new cmp.yml interactively
+    /// Initialize with new craft.yml interactively
     Init(InitArgs),
 
     /// Create and initialize new repo
@@ -35,14 +37,14 @@ struct InitArgs {
     template: Option<String>,
 
     #[arg(short, long)]
-    yes_all: bool
+    yes_all: bool,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenv()?;
 
-//    let cli = Cli::parse();
+    let cli = Cli::parse();
 
     Ok(())
 }

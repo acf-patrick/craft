@@ -178,21 +178,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98cc8fbded0c607b7ba9dd60cd98df59af97e84d24e49c8557331cfc26d301ce"
 
 [[package]]
-name = "cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "dotenvy",
- "owo-colors",
- "reqwest",
- "serde",
- "serde_yaml",
- "source",
- "tokio",
-]
-
-[[package]]
 name = "colorchoice"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -213,6 +198,33 @@ name = "core-foundation-sys"
 version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06ea2b9bc92be3c2baa9334a323ebca2d6f074ff852cd1d7b11064035cd3868f"
+
+[[package]]
+name = "craft"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "craft-lib",
+ "dotenvy",
+ "owo-colors",
+ "reqwest",
+ "serde",
+ "serde_yaml",
+ "tokio",
+]
+
+[[package]]
+name = "craft-lib"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "git2",
+ "owo-colors",
+ "reqwest",
+ "serde",
+ "serde_yaml",
+]
 
 [[package]]
 name = "dotenvy"
@@ -963,27 +975,6 @@ checksum = "7b5fac59a5cb5dd637972e5fca70daf0523c9067fcdc4842f053dae04a18f8e9"
 dependencies = [
  "libc",
  "windows-sys 0.48.0",
-]
-
-[[package]]
-name = "source"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "git2",
- "owo-colors",
- "reqwest",
- "serde",
- "serde_yaml",
-]
-
-[[package]]
-name = "steps"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_yaml",
 ]
 
 [[package]]

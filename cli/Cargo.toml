@@ -1,12 +1,12 @@
 [package]
-name = "cli"
+name = "craft"
 version = "0.1.0"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-source = { path = "../source" }
+craft-lib = { path = "../lib" }
 
 clap = { version = "4.5.1", features = ["derive"] }
 reqwest = "0.11"

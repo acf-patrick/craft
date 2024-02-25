@@ -14,7 +14,7 @@ mod setup;
    \ \_______\ \__\\ _\\ \__\ \__\ \__\       \ \__\
     \|_______|\|__|\|__|\|__|\|__|\|__|        \|__|
 
-Yet another package manager 📦🏗️"#)]
+It's not a package manager 🏗️"#)]
 #[command(author = "acf-patrick")]
 struct Cli {
     #[command(subcommand)]
@@ -28,6 +28,15 @@ enum Commands {
 
     /// Create and initialize new repo
     New(InitArgs),
+
+    /// Run build steps
+    Build,
+
+    /// Run setup steps. Setup steps are called automatically on component pull.
+    Setup,
+
+    /// Run the project
+    Run,
 }
 
 #[derive(Args)]

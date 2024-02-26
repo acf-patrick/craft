@@ -15,11 +15,9 @@ pub trait SourceDownloader {
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum SourceType {
-    #[serde(rename = "git")]
     Git,
-
-    #[serde(rename = "file")]
     File,
 }
 

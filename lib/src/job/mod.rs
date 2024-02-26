@@ -2,7 +2,8 @@ use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
 
-pub mod register;
+mod register;
+pub use register::JobRegister;
 
 #[derive(Default, Clone)]
 pub struct Job {
@@ -12,7 +13,7 @@ pub struct Job {
 #[derive(Clone)]
 enum Step {
     Instruction(Instruction),
-    Concurrent(Vec<Instruction>),
+    Concurrent(Box<Job>),
 }
 
 #[derive(Clone)]
@@ -56,29 +57,52 @@ impl Job {
                                 job.steps.push(Step::new_job(job_name.as_str().unwrap()));
                             } else if let Some(steps) = map.get("concurrent") {
                                 let nested_job = Job::new(steps.clone())?;
-                                job.steps.extend(nested_job.steps);
+                                job.steps.push(Step::Concurrent(Box::new(nested_job)));
                             } else {
                                 let keys: Vec<String> = map
                                     .keys()
                                     .map(|key| key.as_str().unwrap().to_owned())
                                     .collect();
-                                
+
                                 return Err(anyhow!(
-                                    "{:#?} {}",
+                                    "{:?} {}",
                                     keys.bold(),
                                     " invalid keys found in `job` definition".red()
                                 ));
                             }
                         }
 
-                        _ => {}
+                        _ => {
+                            return Job::error("Job step must be a `string` or a `mapping`");
+                        }
                     }
                 }
             }
 
-            _ => {}
+            _ => {
+                return Job::error("Job must be a `string` or a `sequence`");
+            }
         }
 
         Ok(job)
+    }
+
+    fn error(message: &str) -> Result<Self> {
+        Err(anyhow!(
+            r#"{}
+{}:
+- {} hello world
+- {}: job_name
+- {}:
+- {}: job_1
+- {}: job_2"#,
+            message.red(),
+            "hello_world".blue(),
+            "echo".green(),
+            "job".blue(),
+            "concurrent".blue(),
+            "job".blue(),
+            "job".blue(),
+        ))
     }
 }

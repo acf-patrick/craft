@@ -13,23 +13,45 @@ pub struct JobRegister {
 impl JobRegister {
     pub fn new(yaml: Value) -> Result<Self> {
         if !yaml.is_mapping() {
-            return Err(anyhow!(
-                "{} {}",
-                "jobs".bold(),
-                " must be a `mapping`".red()
-            ));
+            return JobRegister::error("`jobs` must be a `mapping`");
         }
+
+        let mut jobs = HashMap::<String, Job>::new();
 
         let map = yaml.as_mapping().unwrap();
         for (key, value) in map {
             let job_name = key.as_str().unwrap();
-            
+            let job = Job::new(value.clone())?;
+
+            jobs.insert(job_name.to_owned(), job);
         }
 
-        todo!()
+        Ok(JobRegister { jobs })
     }
 
     pub fn get(&self, job_name: &str) -> Option<Job> {
         self.jobs.get(job_name).map(|job| job.clone())
+    }
+
+    fn error(message: &str) -> Result<Self> {
+        Err(anyhow!(
+            r#"{}
+{}:
+  {}: {} job \#1
+  {}: {} job \#2
+  {}:
+    - {}: job_1
+    - {}: job_2
+      "#,
+            message.red(),
+            "jobs".blue(),
+            "job_1".blue(),
+            "echo".green(),
+            "job_2".blue(),
+            "echo".green(),
+            "job_1_2".blue(),
+            "job".blue(),
+            "job".blue(),
+        ))
     }
 }

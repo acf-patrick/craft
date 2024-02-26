@@ -55,3 +55,38 @@ impl JobRegister {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_yaml::Value;
+
+    use super::JobRegister;
+
+    #[test]
+    fn parse() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+job_1: echo job \#1
+job_2: echo job \#2
+main:
+  - echo hello world
+  - job: job_1
+  - job: job_2
+  - concurrent:
+    - echo 1
+    - concurrent:
+      - echo inner 1
+      - echo inner 2
+    - echo 2
+    "#,
+        )
+        .unwrap();
+
+        let register = JobRegister::new(yaml).unwrap();
+        assert!(register.get("job_1").is_some());
+        assert!(register.get("job_2").is_some());
+
+        let job = register.get("main").unwrap();
+        assert_eq!(job.steps.len(), 4);
+    }
+}

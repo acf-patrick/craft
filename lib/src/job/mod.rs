@@ -2,38 +2,15 @@ use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
 
+use enums::Step;
+
+mod enums;
 mod register;
 pub use register::JobRegister;
 
 #[derive(Default, Clone)]
 pub struct Job {
     steps: Vec<Step>,
-}
-
-#[derive(Clone)]
-enum Step {
-    Instruction(Instruction),
-    Concurrent(Box<Job>),
-}
-
-#[derive(Clone)]
-enum Instruction {
-    Job(String),
-    Command(String),
-}
-
-impl Step {
-    fn new_commands(commands: &str) -> Vec<Self> {
-        commands
-            .split("\n")
-            .filter(|cmd| !cmd.is_empty())
-            .map(|cmd| Step::Instruction(Instruction::Command(cmd.to_owned())))
-            .collect()
-    }
-
-    fn new_job(job_name: &str) -> Self {
-        Step::Instruction(Instruction::Job(job_name.to_owned()))
-    }
 }
 
 impl Job {
@@ -104,5 +81,149 @@ impl Job {
             "job".blue(),
             "job".blue(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tests::enums::Instruction;
+
+    use super::*;
+
+    #[test]
+    fn parse_string() {
+        let job = Job::new(Value::String("echo step 1\necho step 2".to_owned())).unwrap();
+        assert!(job.steps[0].is_instruction());
+        assert_eq!(job.steps.len(), 2);
+    }
+
+    #[test]
+    fn parse_sequence() {
+        let sequence: Value = serde_yaml::from_str(
+            r#"
+- echo step 1
+- echo step 2
+- job: job_name
+          "#,
+        )
+        .unwrap();
+
+        let job = Job::new(sequence).unwrap();
+        assert_eq!(job.steps.len(), 3);
+
+        let step = &job.steps[2];
+        assert!(step.is_instruction());
+
+        if let Step::Instruction(instruction) = step {
+            assert!(instruction.is_job());
+        }
+    }
+
+    #[test]
+    fn parse_concurrent_steps() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo begin concurrent tasks
+- concurrent:
+  - |
+    echo command 1
+    echo command 2
+  - job: inner_job
+      "#,
+        )
+        .unwrap();
+
+        let job = Job::new(yaml).unwrap();
+        assert_eq!(job.steps.len(), 2);
+
+        let step = &job.steps[1];
+        assert!(step.is_concurrent());
+
+        if let Step::Concurrent(job) = step {
+            assert_eq!(job.steps.len(), 3);
+
+            for i in 0..2 {
+                let step = &job.steps[i];
+                assert!(step.is_instruction());
+
+                if let Step::Instruction(instruction) = step {
+                    assert!(instruction.is_command());
+                }
+            }
+
+            let step = &job.steps[2];
+            assert!(step.is_instruction());
+
+            if let Step::Instruction(instruction) = step {
+                assert!(instruction.is_job());
+
+                if let Instruction::Job(job_name) = instruction {
+                    assert_eq!(job_name, "inner_job");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parse_nested_concurrent_steps() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo hello world
+- job: custom_job
+- concurrent:
+  - echo step 1
+  - concurrent:
+    - echo innert step 1
+    - echo innert step 2
+  - echo step 2
+      "#,
+        )
+        .unwrap();
+
+        let job = Job::new(yaml).unwrap();
+        assert_eq!(job.steps.len(), 3);
+
+        assert!(job.steps[0].is_instruction());
+        if let Step::Instruction(instruction) = &job.steps[0] {
+            assert!(instruction.is_command());
+        }
+
+        assert!(job.steps[1].is_instruction());
+        if let Step::Instruction(instruction) = &job.steps[1] {
+            assert!(instruction.is_job());
+
+            if let Instruction::Job(job_name) = instruction {
+                assert_eq!(job_name, "custom_job");
+            }
+        }
+
+        assert!(job.steps[2].is_concurrent());
+        if let Step::Concurrent(job) = &job.steps[2] {
+            assert_eq!(job.steps.len(), 3);
+
+            assert!(job.steps[0].is_instruction());
+            if let Step::Instruction(instruction) = &job.steps[0] {
+                assert!(instruction.is_command());
+            }
+
+            assert!(job.steps[2].is_instruction());
+            if let Step::Instruction(instruction) = &job.steps[2] {
+                assert!(instruction.is_command());
+            }
+
+            assert!(job.steps[1].is_concurrent());
+            if let Step::Concurrent(job) = &job.steps[1] {
+                assert_eq!(job.steps.len(), 2);
+
+                for i in 0..2 {
+                    let step = &job.steps[i];
+                    assert!(step.is_instruction());
+
+                    if let Step::Instruction(instruction) = step {
+                        assert!(instruction.is_command());
+                    }
+                }
+            }
+        }
     }
 }

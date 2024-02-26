@@ -5,6 +5,20 @@ env:
   VAR_0: var 0
   VAR_1: var 1
 
+jobs:
+  job_1: echo job \#1
+  job_2: echo job \#2
+  main:
+    - echo hello world
+    - job: job_1
+    - job: job_2
+    - concurrent:
+      - echo 1
+      - concurrent:
+        - echo inner 1
+        - echo inner 2
+      - echo 2
+
 source:
   type: git
   url: https://github.com/acf-patrick/cpm-hello-world
@@ -16,6 +30,9 @@ setup: |
 build: gcc main.c -o hello_world
 
 run:
+  windows:
+    x86:
+      job: main
   windows:
     x86_64: |
       echo running on windows

@@ -54,15 +54,20 @@ impl Source {
         }
     }
 
+    async fn run<T: SourceDownloader>(&self, source_downloader: T) -> Result<()> {
+        // might add extra-operation here
+        source_downloader.download().await
+    }
+
     pub async fn pull(&self, destination: &str) -> Result<()> {
         match self.source_type {
             SourceType::Git => {
                 let git = Git::new(&self.url, destination, self.recursive);
-                git.download().await?;
+                self.run(git).await?;
             }
             SourceType::File => {
                 let file = FileDownloader::new(&self.url, destination);
-                file.download().await?;
+                self.run(file).await?;
             }
         }
 

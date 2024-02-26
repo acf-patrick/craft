@@ -1,60 +1,108 @@
-use anyhow::anyhow;
+use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;
-use serde::Deserialize;
 use serde_yaml::Value;
 
-use self::enums::{Arch, Os};
+mod register;
+pub use register::JobRegister;
 
-mod enums;
-
+#[derive(Default, Clone)]
 pub struct Job {
-    items: Vec<JobItem>,
+    steps: Vec<Step>,
 }
 
-#[derive(Deserialize, Default)]
-struct JobItem {
-    #[serde(default)]
-    os: Os,
+#[derive(Clone)]
+enum Step {
+    Instruction(Instruction),
+    Concurrent(Box<Job>),
+}
 
-    #[serde(default)]
-    arch: Arch,
+#[derive(Clone)]
+enum Instruction {
+    Job(String),
+    Command(String),
+}
 
-    steps: String,
+impl Step {
+    fn new_commands(commands: &str) -> Vec<Self> {
+        commands
+            .split("\n")
+            .filter(|cmd| !cmd.is_empty())
+            .map(|cmd| Step::Instruction(Instruction::Command(cmd.to_owned())))
+            .collect()
+    }
+
+    fn new_job(job_name: &str) -> Self {
+        Step::Instruction(Instruction::Job(job_name.to_owned()))
+    }
 }
 
 impl Job {
-    pub fn new(yaml: Value) -> anyhow::Result<Self> {
-        let mut job = Job { items: vec![] };
+    pub fn new(yaml: Value) -> Result<Self> {
+        let mut job = Job { steps: vec![] };
 
         match yaml {
-            Value::Sequence(list) => {
-                for value in list {
-                    if value.is_mapping() {
-                        let job_item = serde_yaml::from_value(value)?;
-                        job.items.push(job_item);
-                    } else {
-                        return Err(anyhow!("{}", "job item must be a `mapping`".red()));
+            Value::String(commands) => {
+                job.steps = Step::new_commands(&commands);
+            }
+
+            Value::Sequence(steps) => {
+                for yaml in steps {
+                    match yaml {
+                        Value::String(commands) => {
+                            job.steps.extend(Step::new_commands(&commands));
+                        }
+
+                        Value::Mapping(map) => {
+                            if let Some(job_name) = map.get("job") {
+                                job.steps.push(Step::new_job(job_name.as_str().unwrap()));
+                            } else if let Some(steps) = map.get("concurrent") {
+                                let nested_job = Job::new(steps.clone())?;
+                                job.steps.push(Step::Concurrent(Box::new(nested_job)));
+                            } else {
+                                let keys: Vec<String> = map
+                                    .keys()
+                                    .map(|key| key.as_str().unwrap().to_owned())
+                                    .collect();
+
+                                return Err(anyhow!(
+                                    "{:?} {}",
+                                    keys.bold(),
+                                    " invalid keys found in `job` definition".red()
+                                ));
+                            }
+                        }
+
+                        _ => {
+                            return Job::error("Job step must be a `string` or a `mapping`");
+                        }
                     }
                 }
             }
 
-            Value::String(commands) => {
-                let mut job_item = JobItem::default();
-                job_item.steps = commands;
-                job.items.push(job_item);
-            }
-
             _ => {
-                return Err(anyhow!("{}", "job should be a `string` or `sequence`"));
+                return Job::error("Job must be a `string` or a `sequence`");
             }
         }
 
         Ok(job)
     }
 
-    pub fn run(&self) -> anyhow::Result<()> {
-        
-
-        todo!()
+    fn error(message: &str) -> Result<Self> {
+        Err(anyhow!(
+            r#"{}
+{}:
+- {} hello world
+- {}: job_name
+- {}:
+- {}: job_1
+- {}: job_2"#,
+            message.red(),
+            "hello_world".blue(),
+            "echo".green(),
+            "job".blue(),
+            "concurrent".blue(),
+            "job".blue(),
+            "job".blue(),
+        ))
     }
 }

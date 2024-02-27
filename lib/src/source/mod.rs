@@ -40,15 +40,19 @@ impl Source {
 
             if recursive_specified && source.source_type != SourceType::Git {
                 eprintln!(
-                    "{} : {} is useless on non-git source",
-                    "⚠ source".purple(),
-                    "recursive".bold()
+                    "{} {}",
+                    "⚠ recursive".purple(),
+                    "is useless on non-git source".bold()
                 );
             }
 
             Ok(source)
         } else {
-            Err(anyhow!("'source' field must be a mapping"))
+            Err(anyhow!(
+                "{} {}",
+                "source".bold(),
+                "field must be a mapping".red()
+            ))
         }
     }
 

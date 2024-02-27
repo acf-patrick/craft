@@ -67,19 +67,21 @@ impl Job {
     fn error(message: &str) -> Result<Self> {
         Err(anyhow!(
             r#"{}
+{}
 {}:
-- {} hello world
-- {}: job_name
-- {}:
-- {}: job_1
-- {}: job_2"#,
+  - {} hello world
+  - {}: job_name
+  - {}:
+    - {}: job_1
+    - {}: job_2"#,
             message.red(),
-            "hello_world".blue(),
+            "Example :".underline().bold(),
+            "custom_job".bright_blue(),
             "echo".green(),
-            "job".blue(),
-            "concurrent".blue(),
-            "job".blue(),
-            "job".blue(),
+            "job".bright_blue(),
+            "concurrent".bright_blue(),
+            "job".bright_blue(),
+            "job".bright_blue(),
         ))
     }
 }

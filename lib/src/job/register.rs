@@ -36,6 +36,7 @@ impl JobRegister {
     fn error(message: &str) -> Result<Self> {
         Err(anyhow!(
             r#"{}
+{}
 {}:
   {}: {} job \#1
   {}: {} job \#2
@@ -44,6 +45,7 @@ impl JobRegister {
     - {}: job_2
       "#,
             message.red(),
+            "Example :".underline().bold(),
             "jobs".blue(),
             "job_1".blue(),
             "echo".green(),

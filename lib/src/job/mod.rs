@@ -64,6 +64,10 @@ impl Job {
         Ok(job)
     }
 
+    pub fn steps(&self) -> Vec<Step> {
+        self.steps.clone()
+    }
+
     fn error(message: &str) -> Result<Self> {
         Err(anyhow!(
             r#"{}

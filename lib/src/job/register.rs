@@ -100,4 +100,36 @@ main:
         let job = register.get("main").unwrap();
         assert_eq!(job.steps.len(), 4);
     }
+
+    #[test]
+    fn check_should_pass() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: echo job
+custom_job:
+  - echo
+  - job: inner_job
+      "#,
+        )
+        .unwrap();
+
+        let job = JobRegister::new(yaml).unwrap();
+        assert!(job.check().is_ok());
+    }
+
+    #[test]
+    fn check_should_fail() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: echo job
+custom_job:
+- echo
+- job: job
+    "#,
+        )
+        .unwrap();
+
+        let job = JobRegister::new(yaml).unwrap();
+        assert!(job.check().is_err());
+    }
 }

@@ -263,4 +263,47 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn job_check_should_pass() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+custom_job:
+  - echo 1
+  - concurrent:
+    - echo inner 1
+    - echo inner 2
+      "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo step 1
+- job: custom_job
+      "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.check(&register).is_ok());
+    }
+
+    #[test]
+    fn job_check_should_fail() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+custom_job:
+  - echo
+      "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml: Value = serde_yaml::from_str(r#"- job: job"#).unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.check(&register).is_err());
+    }
 }

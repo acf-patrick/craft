@@ -7,12 +7,7 @@ edition = "2021"
 
 [dependencies]
 craft-lib = { path = "../lib" }
-
 clap = { version = "4.5.1", features = ["derive"] }
-reqwest = "0.11"
 tokio = { version = "1", features = ["full"] }
 dotenvy = "0.15"
-owo-colors = "4.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_yaml = "0.9"
-anyhow = "1.0"
+anyhow = { workspace = true }

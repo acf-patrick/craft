@@ -46,7 +46,11 @@ impl Step {
                     let command = parts[0];
                     let args = &parts[1..];
 
-                    let res = Command::new(command).args(args).output()?;
+                    let res = Command::new(command)
+                        .args(args)
+                        .envs(envs.unwrap_or(HashMap::new()))
+                        .output()?;
+                      
                     if !res.status.success() {
                         let error_msg = String::from_utf8(res.stderr)
                             .unwrap_or("Unable to run command line".to_owned());

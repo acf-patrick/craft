@@ -42,7 +42,8 @@ impl Job {
                                 job.steps.push(Step::new_job(job_name.as_str().unwrap()));
                             } else if let Some(steps) = map.get("concurrent") {
                                 let mut nested_job = Job::new(steps.clone())?;
-                                nested_job.depth = job.depth + 1;
+                                nested_job.set_depth(job.depth + 1);
+
                                 job.steps.push(Step::Concurrent(Box::new(nested_job)));
                             } else {
                                 let keys: Vec<String> = map
@@ -71,6 +72,16 @@ impl Job {
         }
 
         Ok(job)
+    }
+
+    fn set_depth(&mut self, depth: u16) {
+        self.depth = depth;
+
+        for step in &mut self.steps {
+            if let Step::Concurrent(job) = step {
+                job.set_depth(depth + 1);
+            }
+        }
     }
 
     pub fn steps(&self) -> Vec<Step> {
@@ -106,6 +117,7 @@ impl Job {
         step: &Step,
         register: &JobRegister,
         envs: Option<HashMap<String, String>>,
+        depth: u16,
     ) -> Result<()> {
         match step {
             Step::Instruction(instruction) => match instruction {
@@ -123,7 +135,8 @@ impl Job {
                 }
 
                 Instruction::Job(job_name) => {
-                    let job = register.get(job_name).unwrap();
+                    let mut job = register.get(job_name).unwrap();
+                    job.set_depth(depth + 1);
                     job.run(register, envs.clone())?;
                 }
             },
@@ -148,9 +161,10 @@ impl Job {
                 let step = step.clone();
                 let register = register.clone();
                 let envs = envs.clone();
+                let depth = self.depth;
 
                 thread::spawn(move || -> Result<()> {
-                    Job::run_step(&step, &register, envs)?;
+                    Job::run_step(&step, &register, envs, depth)?;
                     Ok(())
                 })
             })
@@ -165,7 +179,7 @@ impl Job {
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
         for step in &self.steps {
-            Job::run_step(step, register, envs.clone())?;
+            Job::run_step(step, register, envs.clone(), self.depth)?;
         }
 
         Ok(())
@@ -213,6 +227,35 @@ mod tests {
 
         thread::sleep(Duration::from_secs(3));
         pb.finish_with_message("Done.");
+    }
+
+    #[test]
+    fn test_job_depths() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo hello world
+- concurrent:
+  - echo 1
+  - concurrent:
+    - echo inner 1
+    - echo inner 2
+  - echo 2
+      "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert_eq!(job.depth, 0);
+
+        let step = &job.steps[1];
+        if let Step::Concurrent(job) = step {
+            assert_eq!(job.depth, 1);
+
+            let step = &job.steps[1];
+            if let Step::Concurrent(job) = step {
+                assert_eq!(job.depth, 2);
+            }
+        }
     }
 
     #[test]

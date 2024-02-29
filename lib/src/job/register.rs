@@ -29,6 +29,15 @@ impl JobRegister {
         Ok(JobRegister { jobs })
     }
 
+    /// Check inner jobs existence
+    pub fn check(&self) -> Result<()> {
+        for (_, job) in &self.jobs {
+            job.check(self)?;
+        }
+
+        Ok(())
+    }
+
     pub fn get(&self, job_name: &str) -> Option<Job> {
         self.jobs.get(job_name).map(|job| job.clone())
     }
@@ -90,5 +99,37 @@ main:
 
         let job = register.get("main").unwrap();
         assert_eq!(job.steps.len(), 4);
+    }
+
+    #[test]
+    fn check_should_pass() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: echo job
+custom_job:
+  - echo
+  - job: inner_job
+      "#,
+        )
+        .unwrap();
+
+        let job = JobRegister::new(yaml).unwrap();
+        assert!(job.check().is_ok());
+    }
+
+    #[test]
+    fn check_should_fail() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: echo job
+custom_job:
+- echo
+- job: job
+    "#,
+        )
+        .unwrap();
+
+        let job = JobRegister::new(yaml).unwrap();
+        assert!(job.check().is_err());
     }
 }

@@ -7,18 +7,22 @@ mod setup;
 #[derive(Parser)]
 #[command(about = r#"
  ________  ________  ________  ________ _________   
-|\   ____\|\   __  \|\   __  \|\  _____\\___   ___\ 
+|\   ____\|\   __  \|\   __  \|\   ____\\___   ___\ 
 \ \  \___|\ \  \|\  \ \  \|\  \ \  \__/\|___ \  \_| 
  \ \  \    \ \   _  _\ \   __  \ \   __\    \ \  \  
   \ \  \____\ \  \\  \\ \  \ \  \ \  \_|     \ \  \ 
    \ \_______\ \__\\ _\\ \__\ \__\ \__\       \ \__\
     \|_______|\|__|\|__|\|__|\|__|\|__|        \|__|
 
-It's not a package manager 🏗️"#)]
+Compose tasks with seamless concurrency 🔨✨"#)]
 #[command(author = "acf-patrick")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+
+    /// Specify config file to use
+    #[arg(short, long)]
+    config: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -37,6 +41,19 @@ enum Commands {
 
     /// Run the project
     Run,
+
+    /// Pull project components
+    Pull,
+
+    /// Execute a job
+    Job { name: String },
+
+    #[command(
+        about = "Execute task",
+        long_about = r#"Execute task.
+Task items defined for 'any' architecture or OS will be ran before any other specific task items."#
+    )]
+    Task { name: String },
 }
 
 #[derive(Args)]
@@ -54,6 +71,24 @@ async fn main() -> anyhow::Result<()> {
     dotenv()?;
 
     let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Build => {}
+
+        Commands::Init(args) => {}
+
+        Commands::Job { name } => {}
+
+        Commands::New(args) => {}
+
+        Commands::Pull => {}
+
+        Commands::Run => {}
+
+        Commands::Setup => {}
+
+        Commands::Task { name } => {}
+    }
 
     Ok(())
 }

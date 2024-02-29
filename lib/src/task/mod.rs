@@ -67,6 +67,12 @@ impl Task {
         }
     }
 
+    pub fn run(&self) -> Result<()> {
+      
+      
+      todo!()
+    }
+
     fn error(message: &str) -> Result<Self> {
         Err(anyhow!(
             r#"{}

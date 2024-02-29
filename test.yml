@@ -8,16 +8,21 @@ env:
 jobs:
   job_1: echo job \#1
   job_2: echo job \#2
-  main:
+  custom_job:
     - echo hello world
     - job: job_1
     - job: job_2
     - concurrent:
-      - echo 1
-      - concurrent:
-        - echo inner 1
-        - echo inner 2
-      - echo 2
+        - echo 1
+        - concurrent:
+            - echo inner 1
+            - echo inner 2
+        - echo 2
+
+tasks:
+  custom_task:
+    windows:
+      x86_64: echo This is a custom task
 
 source:
   type: git

@@ -8,6 +8,8 @@ mod enums;
 mod register;
 pub use register::JobRegister;
 
+use crate::job::enums::Instruction;
+
 #[derive(Default, Clone)]
 pub struct Job {
     steps: Vec<Step>,
@@ -66,6 +68,35 @@ impl Job {
 
     pub fn steps(&self) -> Vec<Step> {
         self.steps.clone()
+    }
+
+    pub fn check(&self, register: &JobRegister) -> Result<()> {
+        for step in &self.steps {
+            match step {
+                Step::Instruction(instruction) => {
+                    if let Instruction::Job(job_name) = instruction {
+                        if register.get(job_name).is_none() {
+                            return Err(anyhow!(
+                                r#"{} Job `{}` {}"#,
+                                "✗".red(),
+                                job_name.bold().red(),
+                                "does not exist".red()
+                            ));
+                        }
+                    }
+                }
+
+                Step::Concurrent(job) => {
+                    job.check(register)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn run(&self, register: &JobRegister) -> Result<()> {
+        todo!()
     }
 
     fn error(message: &str) -> Result<Self> {

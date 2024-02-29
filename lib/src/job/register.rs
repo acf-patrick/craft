@@ -29,6 +29,15 @@ impl JobRegister {
         Ok(JobRegister { jobs })
     }
 
+    /// Check inner jobs existence
+    pub fn check(&self) -> Result<()> {
+        for (_, job) in &self.jobs {
+            job.check(self)?;
+        }
+
+        Ok(())
+    }
+
     pub fn get(&self, job_name: &str) -> Option<Job> {
         self.jobs.get(job_name).map(|job| job.clone())
     }

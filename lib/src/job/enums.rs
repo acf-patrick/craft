@@ -1,4 +1,7 @@
-use super::Job;
+use super::{Job, JobRegister};
+use anyhow::{anyhow, Result};
+use owo_colors::OwoColorize;
+use std::{collections::HashMap, process::Command};
 
 #[derive(Clone)]
 pub enum Step {
@@ -28,6 +31,49 @@ impl Step {
         } else {
             false
         }
+    }
+
+    pub fn run(
+        &self,
+        register: &JobRegister,
+        envs: Option<HashMap<String, String>>,
+        job_depth: u16,
+    ) -> Result<()> {
+        match self {
+            Step::Instruction(instruction) => match instruction {
+                Instruction::Command(command) => {
+                    let parts: Vec<_> = command.split_whitespace().collect();
+                    let command = parts[0];
+                    let args = &parts[1..];
+
+                    let res = Command::new(command).args(args).output()?;
+                    if !res.status.success() {
+                        let error_msg = String::from_utf8(res.stderr)
+                            .unwrap_or("Unable to run command line".to_owned());
+                        return Err(anyhow!("{}", error_msg.red().on_bright_black()));
+                    }
+                }
+
+                Instruction::Job(job_name) => {
+                    if let Some(mut job) = register.get(job_name) {
+                        job.set_depth(job_depth + 1);
+                        job.run(register, envs.clone())?;
+                    } else {
+                        return Err(anyhow!(
+                            "Job `{}` {}",
+                            job_name.on_red(),
+                            "does not exist".red()
+                        ));
+                    }
+                }
+            },
+
+            Step::Concurrent(job) => {
+                job.run_concurrently(register, envs)?;
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -61,5 +107,32 @@ impl Step {
 
     pub fn new_job(job_name: &str) -> Self {
         Step::Instruction(Instruction::Job(job_name.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_yaml::Value;
+
+    use crate::job::JobRegister;
+
+    use super::{Instruction, Step};
+
+    #[test]
+    fn run_step() {
+        let yaml: Value = serde_yaml::from_str("custom_job: echo custom job").unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let step = Step::Instruction(Instruction::Job("custom_job".to_owned()));
+        assert!(step.run(&register, None, 0).is_ok());
+    }
+
+    #[test]
+    fn step_run_should_fail() {
+        let yaml: Value = serde_yaml::from_str("custom_job: echo custom job").unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let step = Step::Instruction(Instruction::Job("my_job".to_owned()));
+        assert!(step.run(&register, None, 0).is_err());
     }
 }

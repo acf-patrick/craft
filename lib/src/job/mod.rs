@@ -113,42 +113,6 @@ impl Job {
         Ok(())
     }
 
-    fn run_step(
-        step: &Step,
-        register: &JobRegister,
-        envs: Option<HashMap<String, String>>,
-        depth: u16,
-    ) -> Result<()> {
-        match step {
-            Step::Instruction(instruction) => match instruction {
-                Instruction::Command(command) => {
-                    let parts: Vec<_> = command.split_whitespace().collect();
-                    let command = parts[0];
-                    let args = &parts[1..];
-
-                    let res = Command::new(command).args(args).output()?;
-                    if !res.status.success() {
-                        let error_msg = String::from_utf8(res.stderr)
-                            .unwrap_or("Unable to run command line".to_owned());
-                        return Err(anyhow!("{}", error_msg.red().on_bright_black()));
-                    }
-                }
-
-                Instruction::Job(job_name) => {
-                    let mut job = register.get(job_name).unwrap();
-                    job.set_depth(depth + 1);
-                    job.run(register, envs.clone())?;
-                }
-            },
-
-            Step::Concurrent(job) => {
-                job.run_concurrently(register, envs)?;
-            }
-        }
-
-        Ok(())
-    }
-
     fn run_concurrently(
         &self,
         register: &JobRegister,
@@ -164,7 +128,7 @@ impl Job {
                 let depth = self.depth;
 
                 thread::spawn(move || -> Result<()> {
-                    Job::run_step(&step, &register, envs, depth)?;
+                    step.run(&register, envs, depth)?;
                     Ok(())
                 })
             })
@@ -179,7 +143,7 @@ impl Job {
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
         for step in &self.steps {
-            Job::run_step(step, register, envs.clone(), self.depth)?;
+            step.run(register, envs.clone(), self.depth)?;
         }
 
         Ok(())
@@ -446,7 +410,7 @@ job_2: echo job \#2
     }
 
     #[test]
-    fn job_check_should_pass() {
+    fn check() {
         let yaml: Value = serde_yaml::from_str(
             r#"
 custom_job:

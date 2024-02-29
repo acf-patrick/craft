@@ -1,5 +1,5 @@
 use self::enums::{Arch, Os};
-use crate::job::Job;
+use crate::job::{Job, JobRegister};
 use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
@@ -67,7 +67,7 @@ impl Task {
         }
     }
 
-    pub fn run(&self) -> Result<()> {
+    pub fn run(&self, register: &JobRegister) -> Result<()> {
       
       
       todo!()

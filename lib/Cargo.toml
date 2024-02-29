@@ -12,3 +12,4 @@ owo-colors = "4.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_yaml = "0.9"
 anyhow = { workspace = true }
+indicatif = "0.17"

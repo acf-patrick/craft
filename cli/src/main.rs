@@ -68,9 +68,9 @@ struct InitArgs {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    dotenv()?;
-
     let cli = Cli::parse();
+
+    dotenv()?;
 
     match cli.command {
         Commands::Build => {}

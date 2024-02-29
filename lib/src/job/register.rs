@@ -6,6 +6,7 @@ use serde_yaml::Value;
 
 use super::Job;
 
+#[derive(Clone)]
 pub struct JobRegister {
     jobs: HashMap<String, Job>,
 }

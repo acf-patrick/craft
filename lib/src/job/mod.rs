@@ -1,3 +1,5 @@
+use std::{collections::HashMap, process::Command, thread};
+
 use anyhow::{anyhow, Result};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
@@ -13,11 +15,15 @@ use crate::job::enums::Instruction;
 #[derive(Default, Clone)]
 pub struct Job {
     steps: Vec<Step>,
+    depth: u16,
 }
 
 impl Job {
     pub fn new(yaml: Value) -> Result<Self> {
-        let mut job = Job { steps: vec![] };
+        let mut job = Job {
+            steps: vec![],
+            depth: 0,
+        };
 
         match yaml {
             Value::String(commands) => {
@@ -35,7 +41,8 @@ impl Job {
                             if let Some(job_name) = map.get("job") {
                                 job.steps.push(Step::new_job(job_name.as_str().unwrap()));
                             } else if let Some(steps) = map.get("concurrent") {
-                                let nested_job = Job::new(steps.clone())?;
+                                let mut nested_job = Job::new(steps.clone())?;
+                                nested_job.depth = job.depth + 1;
                                 job.steps.push(Step::Concurrent(Box::new(nested_job)));
                             } else {
                                 let keys: Vec<String> = map
@@ -95,8 +102,73 @@ impl Job {
         Ok(())
     }
 
-    pub fn run(&self, register: &JobRegister) -> Result<()> {
-        todo!()
+    fn run_step(
+        step: &Step,
+        register: &JobRegister,
+        envs: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        match step {
+            Step::Instruction(instruction) => match instruction {
+                Instruction::Command(command) => {
+                    let parts: Vec<_> = command.split_whitespace().collect();
+                    let command = parts[0];
+                    let args = &parts[1..];
+
+                    let res = Command::new(command).args(args).output()?;
+                    if !res.status.success() {
+                        let error_msg = String::from_utf8(res.stderr)
+                            .unwrap_or("Unable to run command line".to_owned());
+                        return Err(anyhow!("{}", error_msg.red().on_bright_black()));
+                    }
+                }
+
+                Instruction::Job(job_name) => {
+                    let job = register.get(job_name).unwrap();
+                    job.run(register, envs.clone())?;
+                }
+            },
+
+            Step::Concurrent(job) => {
+                job.run_concurrently(register, envs)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    fn run_concurrently(
+        &self,
+        register: &JobRegister,
+        envs: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        let threads: Vec<_> = self
+            .steps
+            .iter()
+            .map(|step| {
+                let step = step.clone();
+                let register = register.clone();
+                let envs = envs.clone();
+
+                thread::spawn(move || -> Result<()> {
+                    Job::run_step(&step, &register, envs)?;
+                    Ok(())
+                })
+            })
+            .collect();
+
+        for thread in threads {
+            thread.join().unwrap()?;
+        }
+
+        Ok(())
+    }
+
+    pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
+        for step in &self.steps {
+            Job::run_step(step, register, envs.clone())?;
+        }
+
+        Ok(())
     }
 
     fn error(message: &str) -> Result<Self> {
@@ -123,9 +195,75 @@ impl Job {
 
 #[cfg(test)]
 mod tests {
+    use std::{cmp::min, fmt::Write, time::Duration};
+
+    use indicatif::{MultiProgress, ProgressBar, ProgressState, ProgressStyle};
     use tests::enums::Instruction;
 
     use super::*;
+
+    //     #[test]
+    fn test_spinner() {
+        let style = ProgressStyle::with_template("{spinner:.green} {msg:.cyan.bold}").unwrap();
+
+        let pb = ProgressBar::new(0);
+        pb.set_style(style);
+        pb.set_message("Progression : ");
+        pb.enable_steady_tick(Duration::from_millis(500));
+
+        thread::sleep(Duration::from_secs(3));
+        pb.finish_with_message("Done.");
+    }
+
+    #[test]
+    fn test_run() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+job_1: echo job \#1
+job_2: echo job \#2
+      "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo first step
+- job: job_1
+- job: job_2
+    "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_run_concurrent_steps() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+job_1: echo job \#1
+job_2: echo job \#2
+      "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+- echo first step
+- concurrent:
+  - echo concurrent steps
+  - job: job_1
+  - job: job_2
+    "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
 
     #[test]
     fn parse_string() {

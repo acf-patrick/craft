@@ -103,7 +103,7 @@ main:
     }
 
     #[test]
-    fn check_should_pass() {
+    fn check() {
         let yaml: Value = serde_yaml::from_str(
             r#"
 inner_job: echo job

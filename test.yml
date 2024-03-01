@@ -13,11 +13,11 @@ jobs:
     - job: job_1
     - job: job_2
     - concurrent:
-        - echo 1
-        - concurrent:
-            - echo inner 1
-            - echo inner 2
-        - echo 2
+      - echo 1
+      - concurrent:
+        - echo inner 1
+        - echo inner 2
+      - echo 2
 
 tasks:
   custom_task:

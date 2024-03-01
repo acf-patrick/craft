@@ -45,6 +45,9 @@ enum Commands {
     /// Pull project components
     Pull,
 
+    /// Check config file validity
+    Check(CheckArgs),
+
     /// Execute a job
     Job { name: String },
 
@@ -54,6 +57,13 @@ enum Commands {
 Task items defined for 'any' architecture or OS will be ran before any other specific task items."#
     )]
     Task { name: String },
+}
+
+#[derive(Args)]
+struct CheckArgs {
+    /// Craft will search for Craft.yaml/.yml file in current directory if this argument is not specified
+    #[arg(short, long)]
+    config_file: Option<String>,
 }
 
 #[derive(Args)]
@@ -75,15 +85,17 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Commands::Build => {}
 
-        Commands::Init(args) => {}
+        Commands::Init(InitArgs { template, yes_all }) => {}
 
         Commands::Job { name } => {}
 
-        Commands::New(args) => {}
+        Commands::New(InitArgs { template, yes_all }) => {}
 
         Commands::Pull => {}
 
         Commands::Run => {}
+
+        Commands::Check(CheckArgs { config_file }) => {}
 
         Commands::Setup => {}
 

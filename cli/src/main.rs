@@ -1,5 +1,4 @@
 use clap::{command, Args, Parser, Subcommand};
-
 use dotenvy::dotenv;
 
 mod setup;

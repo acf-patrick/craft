@@ -2,6 +2,7 @@ use crate::output::Spinner;
 
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
+use indicatif::MultiProgress;
 use owo_colors::OwoColorize;
 use std::{collections::HashMap, process::Command};
 
@@ -20,7 +21,12 @@ pub enum Instruction {
 pub struct StepContext<'a> {
     pub register: &'a JobRegister,
     pub job_depth: u16,
-    pub spinner: Option<Spinner>,
+    pub indexing: Option<StepIndexing>,
+}
+
+pub struct StepIndexing {
+    pub step_index: usize,
+    pub step_count: Option<usize>,
 }
 
 #[allow(dead_code)]
@@ -41,16 +47,31 @@ impl Step {
         }
     }
 
-    pub fn run(&self, mut cx: StepContext, envs: Option<HashMap<String, String>>) -> Result<()> {
+    pub fn run(
+        &self,
+        cx: StepContext,
+        spinner_group: Option<Box<MultiProgress>>,
+        envs: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        let (step_index, step_count) = if let Some(indexing) = cx.indexing {
+            (Some(indexing.step_index), indexing.step_count)
+        } else {
+            (None, None)
+        };
+
         match self {
             Step::Instruction(instruction) => match instruction {
                 Instruction::Command(command) => {
                     let parts: Vec<_> = command.split_whitespace().collect();
 
-                    if let Some(spinner) = &mut cx.spinner {
-                        let cmd_line = command.as_str();
-                        spinner.set_command_line(cmd_line);
-                    }
+                    let spinner = if let Some(group) = &spinner_group {
+                        let mut spinner =
+                            Spinner::new(command, cx.job_depth, step_index, step_count);
+                        spinner.register_to(group);
+                        Some(spinner)
+                    } else {
+                        None
+                    };
 
                     let command = parts[0];
                     let args = &parts[1..];
@@ -63,13 +84,22 @@ impl Step {
                     if !res.status.success() {
                         let error_msg = String::from_utf8(res.stderr)
                             .unwrap_or("Unable to run command line".to_owned());
+
+                        if let Some(spinner) = &spinner {
+                            spinner.finish_as_failure();
+                        }
                         return Err(anyhow!("{}", error_msg.red().on_bright_black()));
+                    }
+
+                    // end progression
+                    if let Some(spinner) = spinner {
+                        spinner.finish_as_success();
                     }
                 }
 
                 Instruction::Job(job_name) => {
                     if let Some(mut job) = cx.register.get(job_name) {
-                        if cx.spinner.is_none() {
+                        if spinner_group.is_none() {
                             job.disable_spinner();
                         }
 
@@ -88,11 +118,6 @@ impl Step {
             Step::Concurrent(job) => {
                 job.run_concurrently(cx.register, envs)?;
             }
-        }
-
-        // end progression
-        if let Some(spinner) = cx.spinner {
-            spinner.finish();
         }
 
         Ok(())
@@ -122,6 +147,8 @@ impl Step {
     pub fn new_commands(commands: &str) -> Vec<Self> {
         commands
             .split("\n")
+            .map(|cmd| cmd.trim().split("&&"))
+            .flatten()
             .filter(|cmd| !cmd.is_empty())
             .map(|cmd| Step::Instruction(Instruction::Command(cmd.to_owned())))
             .collect()
@@ -148,9 +175,10 @@ mod tests {
             .run(
                 StepContext {
                     register: &register,
-                    spinner: None,
+                    indexing: None,
                     job_depth: 0,
                 },
+                None,
                 None
             )
             .is_ok());
@@ -166,9 +194,10 @@ mod tests {
             .run(
                 StepContext {
                     register: &register,
-                    spinner: None,
+                    indexing: None,
                     job_depth: 0,
                 },
+                None,
                 None
             )
             .is_err());

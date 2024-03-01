@@ -1,4 +1,4 @@
-use std::{collections::HashMap, thread};
+use std::{borrow::Borrow, collections::HashMap, thread};
 
 use anyhow::{anyhow, Result};
 use indicatif::MultiProgress;
@@ -13,7 +13,7 @@ pub use register::JobRegister;
 
 use crate::{job::enums::Instruction, output::Spinner};
 
-use self::enums::StepContext;
+use self::enums::{StepContext, StepIndexing};
 
 #[derive(Default, Clone)]
 pub struct Job {
@@ -133,7 +133,7 @@ impl Job {
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let pb_group = if self.display_spinners {
-            Some(MultiProgress::new())
+            Some(Box::new(MultiProgress::new()))
         } else {
             None
         };
@@ -146,22 +146,16 @@ impl Job {
                 let register = register.clone();
                 let envs = envs.clone();
                 let depth = self.depth;
-
-                let spinner = if let Some(group) = &pb_group {
-                    let mut spinner = Spinner::new(self.depth, None, None);
-                    spinner.register_to(group);
-                    Some(spinner)
-                } else {
-                    None
-                };
+                let pb_group = pb_group.clone();
 
                 thread::spawn(move || -> Result<()> {
                     step.run(
                         StepContext {
                             job_depth: depth,
                             register: &register,
-                            spinner,
+                            indexing: None,
                         },
+                        pb_group,
                         envs,
                     )?;
                     Ok(())
@@ -178,27 +172,23 @@ impl Job {
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
         let pb_group = if self.display_spinners {
-            Some(MultiProgress::new())
+            Some(Box::new(MultiProgress::new()))
         } else {
             None
         };
         let step_count = self.steps.len();
 
         for (step_index, step) in self.steps.iter().enumerate() {
-            let spinner = if let Some(group) = &pb_group {
-                let mut spinner = Spinner::new(self.depth, Some(step_index), Some(step_count));
-                spinner.register_to(group);
-                Some(spinner)
-            } else {
-                None
-            };
-
             step.run(
                 StepContext {
                     job_depth: self.depth,
                     register,
-                    spinner,
+                    indexing: Some(StepIndexing {
+                        step_index,
+                        step_count: Some(step_count),
+                    }),
                 },
+                pb_group.clone(),
                 envs.clone(),
             )?;
         }
@@ -229,10 +219,27 @@ impl Job {
 }
 
 #[cfg(test)]
+impl Job {
+    fn without_spinner(mut self) -> Self {
+        self.disable_spinner();
+        self
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use tests::enums::Instruction;
 
     use super::*;
+
+    #[test]
+    fn test_spinner() {
+        let yaml: Value =
+            serde_yaml::from_str("[echo test, sleep 5s, mkdir test, sleep 3s]").unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&JobRegister::default(), None).is_err());
+    }
 
     #[test]
     fn test_job_depths() {
@@ -282,9 +289,7 @@ job_2: echo job #2
     "#,
         )
         .unwrap();
-
-        let mut job = Job::new(yaml).unwrap();
-        job.disable_spinner();
+        let job = Job::new(yaml).unwrap().without_spinner();
 
         assert!(job.run(&register, None).is_ok());
     }
@@ -310,9 +315,7 @@ job_2: echo job #2
     "#,
         )
         .unwrap();
-
-        let mut job = Job::new(yaml).unwrap();
-        job.disable_spinner();
+        let job = Job::new(yaml).unwrap().without_spinner();
 
         assert!(job.run(&register, None).is_ok());
     }

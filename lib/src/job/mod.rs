@@ -19,6 +19,7 @@ use self::enums::StepContext;
 pub struct Job {
     steps: Vec<Step>,
     depth: u16,
+    display_spinners: bool,
 }
 
 impl Job {
@@ -26,6 +27,7 @@ impl Job {
         let mut job = Job {
             steps: vec![],
             depth: 0,
+            display_spinners: true,
         };
 
         match yaml {
@@ -77,6 +79,15 @@ impl Job {
         Ok(job)
     }
 
+    fn disable_spinner(&mut self) {
+        self.display_spinners = false;
+        for step in &mut self.steps {
+            if let Step::Concurrent(job) = step {
+                job.disable_spinner();
+            }
+        }
+    }
+
     fn set_depth(&mut self, depth: u16) {
         self.depth = depth;
 
@@ -121,7 +132,11 @@ impl Job {
         register: &JobRegister,
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let pb_group = MultiProgress::new();
+        let pb_group = if self.display_spinners {
+            Some(MultiProgress::new())
+        } else {
+            None
+        };
 
         let threads: Vec<_> = self
             .steps
@@ -132,16 +147,21 @@ impl Job {
                 let envs = envs.clone();
                 let depth = self.depth;
 
-                let mut spinner = Spinner::new(self.depth, None, None);
-                spinner.register_to(&pb_group);
+                let spinner = if let Some(group) = &pb_group {
+                    let mut spinner = Spinner::new(self.depth, None, None);
+                    spinner.register_to(group);
+                    Some(spinner)
+                } else {
+                    None
+                };
 
                 thread::spawn(move || -> Result<()> {
                     step.run(
                         StepContext {
                             job_depth: depth,
                             register: &register,
+                            spinner,
                         },
-                        spinner,
                         envs,
                     )?;
                     Ok(())
@@ -157,19 +177,28 @@ impl Job {
     }
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
-        let pb_group = MultiProgress::new();
+        let pb_group = if self.display_spinners {
+            Some(MultiProgress::new())
+        } else {
+            None
+        };
         let step_count = self.steps.len();
 
         for (step_index, step) in self.steps.iter().enumerate() {
-            let mut spinner = Spinner::new(self.depth, Some(step_index), Some(step_count));
-            spinner.register_to(&pb_group);
+            let spinner = if let Some(group) = &pb_group {
+                let mut spinner = Spinner::new(self.depth, Some(step_index), Some(step_count));
+                spinner.register_to(group);
+                Some(spinner)
+            } else {
+                None
+            };
 
             step.run(
                 StepContext {
                     job_depth: self.depth,
                     register,
+                    spinner,
                 },
-                spinner,
                 envs.clone(),
             )?;
         }
@@ -238,8 +267,8 @@ mod tests {
     fn test_run() {
         let yaml: Value = serde_yaml::from_str(
             r#"
-job_1: echo job \#1
-job_2: echo job \#2
+job_1: echo job #1
+job_2: echo job #2
       "#,
         )
         .unwrap();
@@ -253,7 +282,9 @@ job_2: echo job \#2
     "#,
         )
         .unwrap();
-        let job = Job::new(yaml).unwrap();
+
+        let mut job = Job::new(yaml).unwrap();
+        job.disable_spinner();
 
         assert!(job.run(&register, None).is_ok());
     }
@@ -262,8 +293,8 @@ job_2: echo job \#2
     fn test_run_concurrent_steps() {
         let yaml: Value = serde_yaml::from_str(
             r#"
-job_1: echo job \#1
-job_2: echo job \#2
+job_1: echo job #1
+job_2: echo job #2
       "#,
         )
         .unwrap();
@@ -279,7 +310,9 @@ job_2: echo job \#2
     "#,
         )
         .unwrap();
-        let job = Job::new(yaml).unwrap();
+
+        let mut job = Job::new(yaml).unwrap();
+        job.disable_spinner();
 
         assert!(job.run(&register, None).is_ok());
     }

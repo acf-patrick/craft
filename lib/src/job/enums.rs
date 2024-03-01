@@ -2,7 +2,6 @@ use crate::output::Spinner;
 
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
-use indicatif::ProgressBar;
 use owo_colors::OwoColorize;
 use std::{collections::HashMap, process::Command};
 
@@ -21,6 +20,7 @@ pub enum Instruction {
 pub struct StepContext<'a> {
     pub register: &'a JobRegister,
     pub job_depth: u16,
+    pub spinner: Option<Spinner>,
 }
 
 #[allow(dead_code)]
@@ -41,17 +41,17 @@ impl Step {
         }
     }
 
-    pub fn run(
-        &self,
-        cx: StepContext,
-        spinner: Spinner,
-        envs: Option<HashMap<String, String>>,
-    ) -> Result<()> {
+    pub fn run(&self, mut cx: StepContext, envs: Option<HashMap<String, String>>) -> Result<()> {
         match self {
             Step::Instruction(instruction) => match instruction {
                 Instruction::Command(command) => {
                     let parts: Vec<_> = command.split_whitespace().collect();
-                    let cmd_line = command.as_str();
+
+                    if let Some(spinner) = &mut cx.spinner {
+                        let cmd_line = command.as_str();
+                        spinner.set_command_line(cmd_line);
+                    }
+
                     let command = parts[0];
                     let args = &parts[1..];
 
@@ -69,6 +69,10 @@ impl Step {
 
                 Instruction::Job(job_name) => {
                     if let Some(mut job) = cx.register.get(job_name) {
+                        if cx.spinner.is_none() {
+                            job.disable_spinner();
+                        }
+
                         job.set_depth(cx.job_depth + 1);
                         job.run(cx.register, envs.clone())?;
                     } else {
@@ -84,6 +88,11 @@ impl Step {
             Step::Concurrent(job) => {
                 job.run_concurrently(cx.register, envs)?;
             }
+        }
+
+        // end progression
+        if let Some(spinner) = cx.spinner {
+            spinner.finish();
         }
 
         Ok(())
@@ -139,9 +148,9 @@ mod tests {
             .run(
                 StepContext {
                     register: &register,
+                    spinner: None,
                     job_depth: 0,
                 },
-                Spinner::new(0, Some(2), None),
                 None
             )
             .is_ok());
@@ -157,9 +166,9 @@ mod tests {
             .run(
                 StepContext {
                     register: &register,
+                    spinner: None,
                     job_depth: 0,
                 },
-                Spinner::new(0, Some(2), None),
                 None
             )
             .is_err());

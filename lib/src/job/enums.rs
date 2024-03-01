@@ -1,5 +1,8 @@
+use crate::output::Spinner;
+
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
+use indicatif::ProgressBar;
 use owo_colors::OwoColorize;
 use std::{collections::HashMap, process::Command};
 
@@ -13,6 +16,11 @@ pub enum Step {
 pub enum Instruction {
     Job(String),
     Command(String),
+}
+
+pub struct StepContext<'a> {
+    pub register: &'a JobRegister,
+    pub job_depth: u16,
 }
 
 #[allow(dead_code)]
@@ -35,14 +43,15 @@ impl Step {
 
     pub fn run(
         &self,
-        register: &JobRegister,
+        cx: StepContext,
+        spinner: Spinner,
         envs: Option<HashMap<String, String>>,
-        job_depth: u16,
     ) -> Result<()> {
         match self {
             Step::Instruction(instruction) => match instruction {
                 Instruction::Command(command) => {
                     let parts: Vec<_> = command.split_whitespace().collect();
+                    let cmd_line = command.as_str();
                     let command = parts[0];
                     let args = &parts[1..];
 
@@ -50,7 +59,7 @@ impl Step {
                         .args(args)
                         .envs(envs.unwrap_or(HashMap::new()))
                         .output()?;
-                      
+
                     if !res.status.success() {
                         let error_msg = String::from_utf8(res.stderr)
                             .unwrap_or("Unable to run command line".to_owned());
@@ -59,9 +68,9 @@ impl Step {
                 }
 
                 Instruction::Job(job_name) => {
-                    if let Some(mut job) = register.get(job_name) {
-                        job.set_depth(job_depth + 1);
-                        job.run(register, envs.clone())?;
+                    if let Some(mut job) = cx.register.get(job_name) {
+                        job.set_depth(cx.job_depth + 1);
+                        job.run(cx.register, envs.clone())?;
                     } else {
                         return Err(anyhow!(
                             "Job `{}` {}",
@@ -73,7 +82,7 @@ impl Step {
             },
 
             Step::Concurrent(job) => {
-                job.run_concurrently(register, envs)?;
+                job.run_concurrently(cx.register, envs)?;
             }
         }
 
@@ -118,9 +127,7 @@ impl Step {
 mod tests {
     use serde_yaml::Value;
 
-    use crate::job::JobRegister;
-
-    use super::{Instruction, Step};
+    use super::*;
 
     #[test]
     fn run_step() {
@@ -128,7 +135,16 @@ mod tests {
         let register = JobRegister::new(yaml).unwrap();
 
         let step = Step::Instruction(Instruction::Job("custom_job".to_owned()));
-        assert!(step.run(&register, None, 0).is_ok());
+        assert!(step
+            .run(
+                StepContext {
+                    register: &register,
+                    job_depth: 0,
+                },
+                Spinner::new(0, Some(2), None),
+                None
+            )
+            .is_ok());
     }
 
     #[test]
@@ -137,6 +153,15 @@ mod tests {
         let register = JobRegister::new(yaml).unwrap();
 
         let step = Step::Instruction(Instruction::Job("my_job".to_owned()));
-        assert!(step.run(&register, None, 0).is_err());
+        assert!(step
+            .run(
+                StepContext {
+                    register: &register,
+                    job_depth: 0,
+                },
+                Spinner::new(0, Some(2), None),
+                None
+            )
+            .is_err());
     }
 }

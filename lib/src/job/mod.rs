@@ -1,6 +1,7 @@
-use std::{collections::HashMap, process::Command, thread};
+use std::{collections::HashMap, thread};
 
 use anyhow::{anyhow, Result};
+use indicatif::MultiProgress;
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
 
@@ -10,7 +11,9 @@ mod enums;
 mod register;
 pub use register::JobRegister;
 
-use crate::job::enums::Instruction;
+use crate::{job::enums::Instruction, output::Spinner};
+
+use self::enums::StepContext;
 
 #[derive(Default, Clone)]
 pub struct Job {
@@ -118,6 +121,8 @@ impl Job {
         register: &JobRegister,
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
+        let pb_group = MultiProgress::new();
+
         let threads: Vec<_> = self
             .steps
             .iter()
@@ -127,8 +132,18 @@ impl Job {
                 let envs = envs.clone();
                 let depth = self.depth;
 
+                let mut spinner = Spinner::new(self.depth, None, None);
+                spinner.register_to(&pb_group);
+
                 thread::spawn(move || -> Result<()> {
-                    step.run(&register, envs, depth)?;
+                    step.run(
+                        StepContext {
+                            job_depth: depth,
+                            register: &register,
+                        },
+                        spinner,
+                        envs,
+                    )?;
                     Ok(())
                 })
             })
@@ -142,8 +157,21 @@ impl Job {
     }
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
-        for step in &self.steps {
-            step.run(register, envs.clone(), self.depth)?;
+        let pb_group = MultiProgress::new();
+        let step_count = self.steps.len();
+
+        for (step_index, step) in self.steps.iter().enumerate() {
+            let mut spinner = Spinner::new(self.depth, Some(step_index), Some(step_count));
+            spinner.register_to(&pb_group);
+
+            step.run(
+                StepContext {
+                    job_depth: self.depth,
+                    register,
+                },
+                spinner,
+                envs.clone(),
+            )?;
         }
 
         Ok(())
@@ -173,25 +201,9 @@ impl Job {
 
 #[cfg(test)]
 mod tests {
-    use std::{cmp::min, fmt::Write, time::Duration};
-
-    use indicatif::{MultiProgress, ProgressBar, ProgressState, ProgressStyle};
     use tests::enums::Instruction;
 
     use super::*;
-
-    //     #[test]
-    fn test_spinner() {
-        let style = ProgressStyle::with_template("{spinner:.green} {msg:.cyan.bold}").unwrap();
-
-        let pb = ProgressBar::new(0);
-        pb.set_style(style);
-        pb.set_message("Progression : ");
-        pb.enable_steady_tick(Duration::from_millis(500));
-
-        thread::sleep(Duration::from_secs(3));
-        pb.finish_with_message("Done.");
-    }
 
     #[test]
     fn test_job_depths() {

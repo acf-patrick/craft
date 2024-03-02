@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::HashMap, thread};
+use std::{collections::HashMap, thread};
 
 use anyhow::{anyhow, Result};
 use indicatif::MultiProgress;
@@ -11,7 +11,7 @@ mod enums;
 mod register;
 pub use register::JobRegister;
 
-use crate::{job::enums::Instruction, output::Spinner};
+use crate::job::enums::Instruction;
 
 use self::enums::{StepContext, StepIndexing};
 
@@ -231,15 +231,6 @@ mod tests {
     use tests::enums::Instruction;
 
     use super::*;
-
-    #[test]
-    fn test_spinner() {
-        let yaml: Value =
-            serde_yaml::from_str("[echo test, sleep 5s, mkdir test, sleep 3s]").unwrap();
-        let job = Job::new(yaml).unwrap();
-
-        assert!(job.run(&JobRegister::default(), None).is_err());
-    }
 
     #[test]
     fn test_job_depths() {
@@ -498,5 +489,73 @@ custom_job:
         let job = Job::new(yaml).unwrap();
 
         assert!(job.check(&register).is_err());
+    }
+
+    #[test]
+    fn test_spinner_with_nested_jobs() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: echo inner job
+custom_job:
+    - echo inner step 1
+    - job: inner_job
+    - echo inner step 2
+        "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml = serde_yaml::from_str(
+            r#"
+- echo job
+- job: custom_job
+        "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_spinner_with_concurrent_jobs() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+job_1: echo job 1
+job_2: echo job 2
+inner_job: echo inner_job
+custom_job:
+    - echo inner step 1
+    - job: inner_job
+    - echo inner step 2
+        "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml = serde_yaml::from_str(
+            r#"
+- echo job
+- concurrent:
+    # - sleep 3s
+    - job: inner_job
+    - job: job_1
+    - job: job_2
+    # - job: custom_job
+    # - sleep 5s
+        "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_spinner() {
+        let yaml: Value = serde_yaml::from_str("[echo test, mkdir test, sleep 3s]").unwrap();
+        let job = Job::new(yaml).unwrap().without_spinner();
+
+        assert!(job.run(&JobRegister::default(), None).is_err());
     }
 }

@@ -17,31 +17,38 @@ impl Spinner {
         step_index: Option<usize>,
         step_count: Option<usize>,
     ) -> Self {
-        let tabs = [0..tabulation].map(|_| "  ").join("");
+        let tabs = (0..tabulation).map(|_| "  ").collect::<String>();
+
         let parts: Vec<_> = cmd_line.split_whitespace().collect();
         let command = parts[0];
         let remainder = parts[1..].join(" ");
 
         let style = ProgressStyle::with_template(&format!(
-            "{tabs}[{{prefix:.bold.dim}}]{{spinner}} {{wide_msg}}",
+            "{tabs}{{prefix:.bold.dim}}{{spinner}} {{wide_msg}}",
         ))
         .unwrap();
 
-        let progress_bar = ProgressBar::new_spinner()
-            .with_style(style)
-            .with_prefix(if let Some(step_index) = step_index {
+        let prefix = if let Some(step_index) = step_index {
+            if step_count == Some(1) {
+                ">".to_owned()
+            } else {
                 format!(
-                    "{}/{}",
+                    "[{}/{}]",
                     step_index + 1,
                     if let Some(step_count) = step_count {
-                        format!("{}", step_count)
+                        step_count.to_string()
                     } else {
                         "?".to_owned()
                     }
                 )
-            } else {
-                String::new()
-            })
+            }
+        } else {
+            ">".to_owned()
+        };
+
+        let progress_bar = ProgressBar::new_spinner()
+            .with_style(style)
+            .with_prefix(prefix)
             .with_message(format!("{} {}", command.bright_magenta(), remainder));
 
         progress_bar.enable_steady_tick(Duration::from_millis(50));

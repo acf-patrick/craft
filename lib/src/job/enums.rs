@@ -53,7 +53,7 @@ impl Step {
         spinner_group: Option<Box<MultiProgress>>,
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let (step_index, step_count) = if let Some(indexing) = cx.indexing {
+        let (step_index, step_count) = if let Some(indexing) = &cx.indexing {
             (Some(indexing.step_index), indexing.step_count)
         } else {
             (None, None)
@@ -99,11 +99,39 @@ impl Step {
 
                 Instruction::Job(job_name) => {
                     if let Some(mut job) = cx.register.get(job_name) {
+                        job.set_depth(cx.job_depth + 1);
+
                         if spinner_group.is_none() {
                             job.disable_spinner();
                         }
 
-                        job.set_depth(cx.job_depth + 1);
+                        let index = if let Some(indexing) = cx.indexing {
+                            Some(format!(
+                                "[{}/{}]",
+                                indexing.step_index + 1,
+                                if let Some(step_count) = indexing.step_count {
+                                    step_count.to_string()
+                                } else {
+                                    "?".to_owned()
+                                }
+                            ))
+                        } else {
+                            None
+                        };
+                        let bullet = format!("{}", "•".bold().bright_blue());
+                        let tabs = (0..cx.job_depth).map(|_| "  ").collect::<String>();
+
+                        println!(
+                            "{}{} running {}",
+                            tabs,
+                            if let Some(index) = index {
+                                format!("{}", index.bold().dimmed())
+                            } else {
+                                bullet
+                            },
+                            job_name.bright_yellow()
+                        );
+
                         job.run(cx.register, envs.clone())?;
                     } else {
                         return Err(anyhow!(
@@ -116,6 +144,33 @@ impl Step {
             },
 
             Step::Concurrent(job) => {
+                let index = if let Some(indexing) = cx.indexing {
+                    Some(format!(
+                        "[{}/{}]",
+                        indexing.step_index + 1,
+                        if let Some(step_count) = indexing.step_count {
+                            step_count.to_string()
+                        } else {
+                            "?".to_owned()
+                        }
+                    ))
+                } else {
+                    None
+                };
+                let bullet = format!("{}", "•".bold().bright_blue());
+                let tabs = (0..cx.job_depth).map(|_| "  ").collect::<String>();
+
+                println!(
+                    "{}{} {}",
+                    tabs,
+                    if let Some(index) = index {
+                        format!("{}", index.bold().dimmed())
+                    } else {
+                        bullet
+                    },
+                    "concurrent steps".bright_yellow(),
+                );
+
                 job.run_concurrently(cx.register, envs)?;
             }
         }

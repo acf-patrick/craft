@@ -1,4 +1,4 @@
-use crate::output::{JobSpinner, Spinner};
+use crate::spinner::Spinner;
 
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
@@ -67,10 +67,17 @@ impl Step {
             Step::Instruction(instruction) => match instruction {
                 Instruction::Command(command) => {
                     let parts: Vec<_> = command.split_whitespace().collect();
+                    let command = parts[0];
+                    let args = &parts[1..];
 
                     let spinner = if let Some(group) = &spinner_group {
-                        let mut spinner =
-                            Spinner::new(command, cx.job_depth, step_index, step_count);
+                        let remainder = args.join(" ");
+                        let mut spinner = Spinner::new(
+                            &format!("{} {}", command.bright_magenta(), remainder),
+                            cx.job_depth,
+                            step_index,
+                            step_count,
+                        );
 
                         let group = group.lock().unwrap();
                         spinner.register_to(&group);
@@ -79,9 +86,6 @@ impl Step {
                     } else {
                         None
                     };
-
-                    let command = parts[0];
-                    let args = &parts[1..];
 
                     let res = Command::new(command)
                         .args(args)
@@ -115,8 +119,12 @@ impl Step {
                         }
 
                         let spinner = if let Some(group) = &spinner_group {
-                            let mut spinner =
-                                JobSpinner::new(job_name, cx.job_depth, step_index, step_count);
+                            let mut spinner = Spinner::new(
+                                &format!("running {}", job_name.bright_yellow()),
+                                cx.job_depth,
+                                step_index,
+                                step_count,
+                            );
 
                             let group = group.lock().unwrap();
                             spinner.register_to(&group);
@@ -148,44 +156,31 @@ impl Step {
             },
 
             Step::Concurrent(job) => {
-                let index = if let Some(indexing) = cx.indexing {
-                    if indexing.step_count == Some(1) {
-                        None
-                    } else {
-                        Some(format!(
-                            "[{}/{}]",
-                            indexing.step_index + 1,
-                            if let Some(step_count) = indexing.step_count {
-                                step_count.to_string()
-                            } else {
-                                "?".to_owned()
-                            }
-                        ))
-                    }
+                let spinner = if let Some(group) = &spinner_group {
+                    let mut spinner = Spinner::new(
+                        &format!("{}", "concurrent steps".yellow()),
+                        cx.job_depth,
+                        step_index,
+                        step_count,
+                    );
+
+                    let group = group.lock().unwrap();
+                    spinner.register_to(&group);
+
+                    Some(spinner)
                 } else {
                     None
                 };
-                let bullet = format!("{}", "•".bold().bright_blue());
-                let tabs = (0..cx.job_depth).map(|_| "  ").collect::<String>();
-
-                if true {
-                    println!(
-                        "{}{} {}",
-                        tabs,
-                        if let Some(index) = index {
-                            format!("{}", index.bold().dimmed())
-                        } else {
-                            bullet
-                        },
-                        "concurrent steps".bright_yellow(),
-                    );
-                }
 
                 if let Some(spinner_group) = spinner_group {
                     job.set_spinner_group(spinner_group);
                 }
 
                 job.run_concurrently(cx.register, envs)?;
+
+                if let Some(spinner) = spinner {
+                    spinner.finish_as_success();
+                }
             }
         }
 

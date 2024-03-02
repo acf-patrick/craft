@@ -1,12 +1,11 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    thread,
-    time::Duration,
+    thread, time::Instant,
 };
 
 use anyhow::{anyhow, Result};
-use indicatif::MultiProgress;
+use indicatif::{HumanDuration, MultiProgress, ProgressDrawTarget};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
 
@@ -186,6 +185,8 @@ impl Job {
     }
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
+        let chrono = Instant::now();
+
         let pb_group = if self.display_spinners {
             if self.spinner_group.is_some() {
                 self.spinner_group.clone()
@@ -216,6 +217,9 @@ impl Job {
             )?;
         }
 
+        if self.depth == 0 {
+            println!("✨ Done in {}", HumanDuration(chrono.elapsed()));
+        }
         Ok(())
     }
 
@@ -526,6 +530,7 @@ inner_job: |
 custom_job:
     - echo inner step 1
     - job: inner_job
+    - sleep 2s
     - echo inner step 2
         "#,
         )

@@ -1,10 +1,15 @@
-use crate::output::Spinner;
+use crate::output::{JobSpinner, Spinner};
 
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
-use indicatif::MultiProgress;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use owo_colors::OwoColorize;
-use std::{collections::HashMap, process::Command};
+use std::{
+    collections::HashMap,
+    process::Command,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[derive(Clone)]
 pub enum Step {
@@ -48,9 +53,9 @@ impl Step {
     }
 
     pub fn run(
-        &self,
+        &mut self,
         cx: StepContext,
-        spinner_group: Option<Box<MultiProgress>>,
+        spinner_group: Option<Arc<Mutex<MultiProgress>>>,
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let (step_index, step_count) = if let Some(indexing) = &cx.indexing {
@@ -67,7 +72,10 @@ impl Step {
                     let spinner = if let Some(group) = &spinner_group {
                         let mut spinner =
                             Spinner::new(command, cx.job_depth, step_index, step_count);
-                        spinner.register_to(group);
+
+                        let group = group.lock().unwrap();
+                        spinner.register_to(&group);
+
                         Some(spinner)
                     } else {
                         None
@@ -101,38 +109,35 @@ impl Step {
                     if let Some(mut job) = cx.register.get(job_name) {
                         job.set_depth(cx.job_depth + 1);
 
-                        if spinner_group.is_none() {
+                        if let Some(spinner_group) = spinner_group.clone() {
+                            job.set_spinner_group(spinner_group);
+                        } else {
                             job.disable_spinner();
                         }
 
-                        let index = if let Some(indexing) = cx.indexing {
-                            Some(format!(
-                                "[{}/{}]",
-                                indexing.step_index + 1,
-                                if let Some(step_count) = indexing.step_count {
-                                    step_count.to_string()
-                                } else {
-                                    "?".to_owned()
-                                }
-                            ))
+                        let spinner = if let Some(group) = &spinner_group {
+                            let mut spinner =
+                                JobSpinner::new(job_name, cx.job_depth, step_index, step_count);
+
+                            let group = group.lock().unwrap();
+                            spinner.register_to(&group);
+
+                            Some(spinner)
                         } else {
                             None
                         };
-                        let bullet = format!("{}", "•".bold().bright_blue());
-                        let tabs = (0..cx.job_depth).map(|_| "  ").collect::<String>();
 
-                        println!(
-                            "{}{} running {}",
-                            tabs,
-                            if let Some(index) = index {
-                                format!("{}", index.bold().dimmed())
-                            } else {
-                                bullet
-                            },
-                            job_name.bright_yellow()
-                        );
+                        if let Err(err) = job.run(cx.register, envs.clone()) {
+                            if let Some(spinner) = spinner {
+                                spinner.finish_as_failure();
+                            }
 
-                        job.run(cx.register, envs.clone())?;
+                            return Err(err);
+                        }
+
+                        if let Some(spinner) = spinner {
+                            spinner.finish_as_success();
+                        }
                     } else {
                         return Err(anyhow!(
                             "Job `{}` {}",
@@ -145,31 +150,41 @@ impl Step {
 
             Step::Concurrent(job) => {
                 let index = if let Some(indexing) = cx.indexing {
-                    Some(format!(
-                        "[{}/{}]",
-                        indexing.step_index + 1,
-                        if let Some(step_count) = indexing.step_count {
-                            step_count.to_string()
-                        } else {
-                            "?".to_owned()
-                        }
-                    ))
+                    if indexing.step_count == Some(1) {
+                        None
+                    } else {
+                        Some(format!(
+                            "[{}/{}]",
+                            indexing.step_index + 1,
+                            if let Some(step_count) = indexing.step_count {
+                                step_count.to_string()
+                            } else {
+                                "?".to_owned()
+                            }
+                        ))
+                    }
                 } else {
                     None
                 };
                 let bullet = format!("{}", "•".bold().bright_blue());
                 let tabs = (0..cx.job_depth).map(|_| "  ").collect::<String>();
 
-                println!(
-                    "{}{} {}",
-                    tabs,
-                    if let Some(index) = index {
-                        format!("{}", index.bold().dimmed())
-                    } else {
-                        bullet
-                    },
-                    "concurrent steps".bright_yellow(),
-                );
+                if true {
+                    println!(
+                        "{}{} {}",
+                        tabs,
+                        if let Some(index) = index {
+                            format!("{}", index.bold().dimmed())
+                        } else {
+                            bullet
+                        },
+                        "concurrent steps".bright_yellow(),
+                    );
+                }
+
+                if let Some(spinner_group) = spinner_group {
+                    job.set_spinner_group(spinner_group);
+                }
 
                 job.run_concurrently(cx.register, envs)?;
             }
@@ -225,7 +240,7 @@ mod tests {
         let yaml: Value = serde_yaml::from_str("custom_job: echo custom job").unwrap();
         let register = JobRegister::new(yaml).unwrap();
 
-        let step = Step::Instruction(Instruction::Job("custom_job".to_owned()));
+        let mut step = Step::Instruction(Instruction::Job("custom_job".to_owned()));
         assert!(step
             .run(
                 StepContext {
@@ -244,7 +259,7 @@ mod tests {
         let yaml: Value = serde_yaml::from_str("custom_job: echo custom job").unwrap();
         let register = JobRegister::new(yaml).unwrap();
 
-        let step = Step::Instruction(Instruction::Job("my_job".to_owned()));
+        let mut step = Step::Instruction(Instruction::Job("my_job".to_owned()));
         assert!(step
             .run(
                 StepContext {

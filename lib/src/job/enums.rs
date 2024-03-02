@@ -2,13 +2,12 @@ use crate::output::{JobSpinner, Spinner};
 
 use super::{Job, JobRegister};
 use anyhow::{anyhow, Result};
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::MultiProgress;
 use owo_colors::OwoColorize;
 use std::{
     collections::HashMap,
     process::Command,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 #[derive(Clone)]

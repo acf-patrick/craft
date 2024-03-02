@@ -521,6 +521,7 @@ custom_job:
 inner_job: |
     echo inner job step 1
     echo inner job step 2
+    sleep 3s
     echo inner job step 3
 custom_job:
     - echo inner step 1

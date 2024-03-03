@@ -1,7 +1,8 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    thread, time::Instant,
+    thread,
+    time::Instant,
 };
 
 use anyhow::{anyhow, Result};
@@ -152,6 +153,25 @@ impl Job {
             None
         };
 
+        let mut spinners: Vec<_> = self
+            .steps
+            .iter()
+            .map(|step| {
+                let mut step = step.clone();
+                let register = register.clone();
+                let spinner = step.setup_spinner(
+                    StepContext {
+                        job_depth: self.depth,
+                        indexing: None,
+                        register: &register,
+                    },
+                    pb_group.clone().unwrap(),
+                );
+
+                spinner
+            })
+            .collect();
+
         let threads: Vec<_> = self
             .steps
             .iter()
@@ -162,16 +182,33 @@ impl Job {
                 let depth = self.depth;
                 let spinner_group = pb_group.clone();
 
+                let spinner = spinners.remove(0);
+                let display_spinners = self.display_spinners;
+
                 thread::spawn(move || -> Result<()> {
-                    step.run(
+                    step.run_with_spinner(
                         StepContext {
                             job_depth: depth,
-                            register: &register,
                             indexing: None,
+                            register: &register,
+                        },
+                        if display_spinners {
+                            Some(spinner)
+                        } else {
+                            None
                         },
                         spinner_group,
                         envs,
                     )?;
+                    // step.run(
+                    //     StepContext {
+                    //         job_depth: depth,
+                    //         register: &register,
+                    //         indexing: None,
+                    //     },
+                    //     spinner_group,
+                    //     envs,
+                    // )?;
                     Ok(())
                 })
             })

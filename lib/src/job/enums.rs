@@ -22,12 +22,14 @@ pub enum Instruction {
     Command(String),
 }
 
+#[derive(Clone)]
 pub struct StepContext<'a> {
     pub register: &'a JobRegister,
     pub job_depth: u16,
     pub indexing: Option<StepIndexing>,
 }
 
+#[derive(Clone)]
 pub struct StepIndexing {
     pub step_index: usize,
     pub step_count: Option<usize>,
@@ -49,6 +51,147 @@ impl Step {
         } else {
             false
         }
+    }
+
+    pub fn setup_spinner(
+        &mut self,
+        cx: StepContext,
+        spinner_group: Arc<Mutex<MultiProgress>>,
+    ) -> Spinner {
+        let (step_index, step_count) = if let Some(indexing) = &cx.indexing {
+            (Some(indexing.step_index), indexing.step_count)
+        } else {
+            (None, None)
+        };
+
+        match self {
+            Step::Instruction(instruction) => match instruction {
+                Instruction::Command(command) => {
+                    let parts: Vec<_> = command.split_whitespace().collect();
+                    let command = parts[0];
+                    let args = &parts[1..];
+
+                    let remainder = args.join(" ");
+                    let mut spinner = Spinner::new(
+                        &format!("{} {}", command.bright_magenta(), remainder),
+                        cx.job_depth,
+                        step_index,
+                        step_count,
+                    );
+
+                    let spinner_group = spinner_group.lock().unwrap();
+                    spinner.register_to(&spinner_group);
+
+                    spinner
+                }
+
+                Instruction::Job(job_name) => {
+                    let mut spinner = Spinner::new(
+                        &format!("running {}", job_name.bright_yellow()),
+                        cx.job_depth,
+                        step_index,
+                        step_count,
+                    );
+
+                    let group = spinner_group.lock().unwrap();
+                    spinner.register_to(&group);
+
+                    spinner
+                }
+            },
+
+            Step::Concurrent(_) => {
+                let mut spinner = Spinner::new(
+                    &format!("{}", "concurrent steps".yellow()),
+                    cx.job_depth,
+                    step_index,
+                    step_count,
+                );
+
+                let group = spinner_group.lock().unwrap();
+                spinner.register_to(&group);
+
+                spinner
+            }
+        }
+    }
+
+    pub fn run_with_spinner(
+        &mut self,
+        cx: StepContext,
+        spinner: Option<Spinner>,
+        spinner_group: Option<Arc<Mutex<MultiProgress>>>,
+        envs: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        match self {
+            Step::Instruction(instruction) => {
+                match instruction {
+                    Instruction::Command(command) => {
+                        let parts: Vec<_> = command.split_whitespace().collect();
+                        let command = parts[0];
+                        let args = &parts[1..];
+
+                        let res = Command::new(command)
+                            .args(args)
+                            .envs(envs.unwrap_or(HashMap::new()))
+                            .output()?;
+
+                        if !res.status.success() {
+                            let error_msg = String::from_utf8(res.stderr)
+                                .unwrap_or("Unable to run command line".to_owned());
+
+                            if let Some(spinner) = spinner {
+                                spinner.finish_as_failure();
+                            }
+                            return Err(anyhow!("{}", error_msg.red().on_bright_black()));
+                        }
+
+                        // end progression
+                        if let Some(spinner) = spinner {
+                            spinner.finish_as_success();
+                        }
+                    }
+
+                    Instruction::Job(job_name) => {
+                        if let Some(mut job) = cx.register.get(job_name) {
+                            job.set_depth(cx.job_depth + 1);
+
+                            if let Some(spinner_group) = spinner_group.clone() {
+                                job.set_spinner_group(spinner_group);
+                            } else {
+                                job.disable_spinner();
+                            }
+
+                            if let Err(err) = job.run(cx.register, envs.clone()) {
+                                if let Some(spinner) = spinner {
+                                    spinner.finish_as_failure();
+                                }
+
+                                return Err(err);
+                            }
+
+                            if let Some(spinner) = spinner {
+                                spinner.finish_as_success();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Step::Concurrent(job) => {
+                if let Some(spinner_group) = spinner_group {
+                    job.set_spinner_group(spinner_group);
+                }
+
+                job.run_concurrently(cx.register, envs)?;
+
+                if let Some(spinner) = spinner {
+                    spinner.finish_as_success();
+                }
+            }
+        }
+
+        Ok(())
     }
 
     pub fn run(
@@ -109,6 +252,7 @@ impl Step {
                 }
 
                 Instruction::Job(job_name) => {
+                    // job_name should have been registered
                     if let Some(mut job) = cx.register.get(job_name) {
                         job.set_depth(cx.job_depth + 1);
 

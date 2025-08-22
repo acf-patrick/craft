@@ -1,0 +1,73 @@
+use std::{rc::Rc, time::Duration};
+
+use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
+use owo_colors::OwoColorize;
+
+pub struct Spinner {
+    progress_bar: ProgressBar,
+    message: String,
+}
+
+/// Progress spinner for command lines
+impl Spinner {
+    pub fn new(
+        message: &str,
+        tabulation: u16,
+        step_index: Option<usize>,
+        step_count: Option<usize>,
+    ) -> Self {
+        let tabs = (0..tabulation)
+            .map(|_| format!("{} ", "|".dimmed()))
+            .collect::<String>();
+
+        let style = ProgressStyle::with_template(&format!(
+            "{tabs}{{prefix:.bold.dim}}{{spinner}} {{wide_msg}}",
+        ))
+        .unwrap();
+
+        let prefix = if let Some(step_index) = step_index {
+            if step_count == Some(1) {
+                "•".to_owned()
+            } else {
+                format!(
+                    "[{}/{}]",
+                    step_index + 1,
+                    if let Some(step_count) = step_count {
+                        step_count.to_string()
+                    } else {
+                        "?".to_owned()
+                    }
+                )
+            }
+        } else {
+            "".to_owned()
+        };
+
+        let progress_bar = ProgressBar::new_spinner()
+            .with_style(style)
+            .with_prefix(prefix)
+            .with_message(message.to_owned());
+
+        progress_bar.enable_steady_tick(Duration::from_millis(50));
+        progress_bar.set_draw_target(ProgressDrawTarget::stdout_with_hz(60));
+
+        Spinner {
+            progress_bar,
+            message: message.to_owned(),
+        }
+    }
+
+    pub fn finish_as_failure(&self) {
+        self.progress_bar
+            .finish_with_message(format!("{} {}", "✗".red().bold(), self.message));
+    }
+
+    pub fn finish_as_success(&self) {
+        self.progress_bar
+            .finish_with_message(format!("{} {}", "✔".green().bold(), self.message));
+    }
+
+    pub fn register_to(&mut self, group: &MultiProgress) {
+        self.progress_bar = group.add(self.progress_bar.clone());
+    }
+}

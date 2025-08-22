@@ -1,7 +1,12 @@
-use std::{borrow::Borrow, collections::HashMap, thread};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    thread,
+    time::Instant,
+};
 
 use anyhow::{anyhow, Result};
-use indicatif::MultiProgress;
+use indicatif::{HumanDuration, MultiProgress, ProgressDrawTarget};
 use owo_colors::OwoColorize;
 use serde_yaml::Value;
 
@@ -11,7 +16,7 @@ mod enums;
 mod register;
 pub use register::JobRegister;
 
-use crate::{job::enums::Instruction, output::Spinner};
+use crate::job::enums::Instruction;
 
 use self::enums::{StepContext, StepIndexing};
 
@@ -19,6 +24,7 @@ use self::enums::{StepContext, StepIndexing};
 pub struct Job {
     steps: Vec<Step>,
     depth: u16,
+    spinner_group: Option<Arc<Mutex<MultiProgress>>>,
     display_spinners: bool,
 }
 
@@ -27,6 +33,7 @@ impl Job {
         let mut job = Job {
             steps: vec![],
             depth: 0,
+            spinner_group: None,
             display_spinners: true,
         };
 
@@ -88,6 +95,10 @@ impl Job {
         }
     }
 
+    pub fn set_spinner_group(&mut self, spinner_group: Arc<Mutex<MultiProgress>>) {
+        self.spinner_group = Some(spinner_group);
+    }
+
     fn set_depth(&mut self, depth: u16) {
         self.depth = depth;
 
@@ -133,31 +144,71 @@ impl Job {
         envs: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let pb_group = if self.display_spinners {
-            Some(Box::new(MultiProgress::new()))
+            if self.spinner_group.is_some() {
+                self.spinner_group.clone()
+            } else {
+                Some(Arc::new(Mutex::new(MultiProgress::new())))
+            }
         } else {
             None
         };
+
+        let mut spinners: Vec<_> = self
+            .steps
+            .iter()
+            .map(|step| {
+                let mut step = step.clone();
+                let register = register.clone();
+                let spinner = step.setup_spinner(
+                    StepContext {
+                        job_depth: self.depth,
+                        indexing: None,
+                        register: &register,
+                    },
+                    pb_group.clone().unwrap(),
+                );
+
+                spinner
+            })
+            .collect();
 
         let threads: Vec<_> = self
             .steps
             .iter()
             .map(|step| {
-                let step = step.clone();
+                let mut step = step.clone();
                 let register = register.clone();
                 let envs = envs.clone();
                 let depth = self.depth;
-                let pb_group = pb_group.clone();
+                let spinner_group = pb_group.clone();
+
+                let spinner = spinners.remove(0);
+                let display_spinners = self.display_spinners;
 
                 thread::spawn(move || -> Result<()> {
-                    step.run(
+                    step.run_with_spinner(
                         StepContext {
                             job_depth: depth,
-                            register: &register,
                             indexing: None,
+                            register: &register,
                         },
-                        pb_group,
+                        if display_spinners {
+                            Some(spinner)
+                        } else {
+                            None
+                        },
+                        spinner_group,
                         envs,
                     )?;
+                    // step.run(
+                    //     StepContext {
+                    //         job_depth: depth,
+                    //         register: &register,
+                    //         indexing: None,
+                    //     },
+                    //     spinner_group,
+                    //     envs,
+                    // )?;
                     Ok(())
                 })
             })
@@ -171,14 +222,24 @@ impl Job {
     }
 
     pub fn run(&self, register: &JobRegister, envs: Option<HashMap<String, String>>) -> Result<()> {
+        let chrono = Instant::now();
+
         let pb_group = if self.display_spinners {
-            Some(Box::new(MultiProgress::new()))
+            if self.spinner_group.is_some() {
+                self.spinner_group.clone()
+            } else {
+                Some(Arc::new(Mutex::new(MultiProgress::new())))
+            }
         } else {
             None
         };
+
         let step_count = self.steps.len();
 
         for (step_index, step) in self.steps.iter().enumerate() {
+            let spinner_group = pb_group.clone();
+            let mut step = step.clone();
+
             step.run(
                 StepContext {
                     job_depth: self.depth,
@@ -188,11 +249,14 @@ impl Job {
                         step_count: Some(step_count),
                     }),
                 },
-                pb_group.clone(),
+                spinner_group,
                 envs.clone(),
             )?;
         }
 
+        if self.depth == 0 {
+            println!("✨ Done in {}", HumanDuration(chrono.elapsed()));
+        }
         Ok(())
     }
 
@@ -231,15 +295,6 @@ mod tests {
     use tests::enums::Instruction;
 
     use super::*;
-
-    #[test]
-    fn test_spinner() {
-        let yaml: Value =
-            serde_yaml::from_str("[echo test, sleep 5s, mkdir test, sleep 3s]").unwrap();
-        let job = Job::new(yaml).unwrap();
-
-        assert!(job.run(&JobRegister::default(), None).is_err());
-    }
 
     #[test]
     fn test_job_depths() {
@@ -498,5 +553,105 @@ custom_job:
         let job = Job::new(yaml).unwrap();
 
         assert!(job.check(&register).is_err());
+    }
+
+    #[test]
+    fn test_spinner_with_nested_jobs() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+inner_job: |
+    echo inner job step 1
+    echo inner job step 2
+    sleep 3s
+    echo inner job step 3
+custom_job:
+    - echo inner step 1
+    - job: inner_job
+    - sleep 2s
+    - echo inner step 2
+        "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml = serde_yaml::from_str(
+            r#"
+- echo job
+- job: custom_job
+        "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_spinner_with_concurrent_jobs() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+job_1: sleep 3s
+job_2: sleep 4s
+inner_job: echo inner_job && sleep 1s && echo foo
+custom_job:
+    - echo inner step 1
+    - job: inner_job
+    - echo inner step 2
+        "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml = serde_yaml::from_str(
+            r#"
+- echo job
+- concurrent:
+    # - sleep 3s
+    - job: inner_job
+    - concurrent:
+        - job: job_1
+    - job: job_2
+    # - job: custom_job
+    # - sleep 5s
+        "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_spinner_with_concurrent_cmds() {
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+custom_job:
+    - concurrent:
+        - sleep 1s
+        - sleep 2s
+        - sleep 3s
+        "#,
+        )
+        .unwrap();
+        let register = JobRegister::new(yaml).unwrap();
+
+        let yaml = serde_yaml::from_str(
+            r#"
+- echo first step
+- job: custom_job
+        "#,
+        )
+        .unwrap();
+        let job = Job::new(yaml).unwrap().without_spinner();
+
+        assert!(job.run(&register, None).is_ok());
+    }
+
+    #[test]
+    fn test_spinner() {
+        let yaml: Value = serde_yaml::from_str("[echo test, mkdir test, sleep 3s]").unwrap();
+        let job = Job::new(yaml).unwrap().without_spinner();
+
+        assert!(job.run(&JobRegister::default(), None).is_err());
     }
 }
